@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Геометрия AR · Объёмные фигуры</title>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; background: #0f1420; color: #fff; }
+  button { font: inherit; cursor: pointer; }
+  .screen { position: fixed; inset: 0; display: none; }
+  .screen.active { display: block; }
+
+  /* ---------- Сканер ---------- */
+  #video, #bgVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #scan .frame {
+    position: absolute; left: 50%; top: 45%; width: min(62vw, 300px); height: min(62vw, 300px);
+    transform: translate(-50%, -50%); border: 3px solid #4f8cff; border-radius: 18px;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.35);
+  }
+  #scan .top { position: absolute; top: 0; left: 0; right: 0; padding: 16px; background: linear-gradient(rgba(0,0,0,.7), transparent); }
+  #scan .top h1 { margin: 0 0 6px; font-size: 20px; }
+  #scan .top p { margin: 0; font-size: 15px; opacity: .92; }
+  #scan .bottom { position: absolute; bottom: 0; left: 0; right: 0; padding: 16px; display: flex; flex-direction: column; gap: 10px; background: linear-gradient(transparent, rgba(0,0,0,.85)); }
+  .hint { margin: 0; font-size: 14px; opacity: .85; }
+  .manual { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .btn { padding: 12px 14px; border-radius: 12px; border: 0; background: #2b3a55; color: #fff; font-size: 15px; }
+  .btn.primary { background: #4f8cff; font-weight: 600; }
+  .btn.ghost { background: transparent; border: 1px solid rgba(255,255,255,.5); }
+  .btn.small { padding: 8px 12px; font-size: 14px; }
+  .btn[hidden] { display: none; }
+
+  /* ---------- Просмотр фигуры ---------- */
+  #view { background: #eef2f9; color: #111; }
+  #view.cambg { background: transparent; }
+  #view #bgVideo { display: none; }
+  #view.cambg #bgVideo { display: block; }
+  #three { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  .hdr { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; gap: 10px; align-items: center; padding: 10px 12px; background: rgba(255,255,255,.9); color: #111; font-weight: 700; font-size: 18px; }
+  .round { width: 48px; height: 48px; border-radius: 50%; border: 0; background: #fff; color: #111; font-size: 24px; box-shadow: 0 2px 8px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .round.small { width: 40px; height: 40px; font-size: 20px; }
+  .side { position: absolute; right: 12px; top: 72px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
+  .toggles { position: absolute; left: 12px; top: 72px; z-index: 3; display: flex; flex-direction: column; gap: 10px; background: rgba(255,255,255,.93); color: #111; padding: 12px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.2); font-size: 15px; }
+  .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .switch input { width: 42px; height: 24px; accent-color: #4f8cff; }
+  .toggles .hint { color: #555; font-size: 12px; max-width: 170px; }
+  .panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; background: #fff; color: #111; border-radius: 18px 18px 0 0; box-shadow: 0 -4px 18px rgba(0,0,0,.25); }
+  .panel-head { width: 100%; padding: 14px 18px; border: 0; background: none; font-size: 20px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; color: #111; }
+  .panel-head .arrow { display: inline-block; transition: transform .25s; }
+  .panel.open .panel-head .arrow { transform: rotate(180deg); }
+  .panel-body { display: none; max-height: 55vh; overflow-y: auto; padding: 0 18px 18px; font-size: 15px; line-height: 1.45; }
+  .panel.open .panel-body { display: block; }
+  .panel-body h4 { margin: 14px 0 6px; font-size: 16px; }
+  .panel-body ul { margin: 0; padding-left: 18px; }
+  .panel-body li { margin-bottom: 4px; }
+  .panel-body .stats { color: #2b5bd7; font-weight: 600; }
+  .panel-body .note { color: #666; font-size: 13px; }
+
+  /* ---------- QR-коды ---------- */
+  #qr { background: #fff; color: #111; overflow-y: auto; }
+  .qr-page { padding: 70px 16px 24px; }
+  .qr-page > p { margin-top: 0; color: #444; }
+  .qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+  .qr-card { border: 2px dashed #bbb; border-radius: 12px; padding: 12px; text-align: center; }
+  .qr-card img { width: 100%; max-width: 220px; image-rendering: pixelated; }
+  .qr-card b { display: block; margin-top: 6px; font-size: 18px; }
+
+  @media print {
+    html, body { overflow: visible; background: #fff; height: auto; }
+    .screen { position: static !important; }
+    .noprint, .hdr { display: none !important; }
+    .qr-page { padding: 0; }
+    .qr-card { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Экран 1: сканер -->
+<section id="scan" class="screen active">
+  <video id="video" playsinline muted autoplay></video>
+  <div class="frame"></div>
+  <div class="top">
+    <h1>Геометрия · AR</h1>
+    <p id="status">Включите камеру и наведите её на QR-код фигуры</p>
+  </div>
+  <div class="bottom">
+    <button id="startCam" class="btn primary">📷 Включить камеру</button>
+    <p class="hint">Или выберите фигуру вручную:</p>
+    <div class="manual">
+      <button class="btn" data-key="cube">Куб</button>
+      <button class="btn" data-key="parallelepiped">Параллелепипед</button>
+      <button class="btn" data-key="pyramid">Пирамида</button>
+      <button class="btn" data-key="cone">Конус</button>
+      <button class="btn" data-key="cylinder">Цилиндр</button>
+    </div>
+    <button id="showQR" class="btn ghost">QR-коды для печати</button>
+  </div>
+</section>
+
+<!-- Экран 2: просмотр 3D-модели -->
+<section id="view" class="screen">
+  <video id="bgVideo" playsinline muted autoplay></video>
+  <canvas id="three"></canvas>
+  <header class="hdr">
+    <button id="back" class="round small" aria-label="Назад">←</button>
+    <span id="figTitle"></span>
+  </header>
+  <div class="toggles">
+    <label class="switch"><input type="checkbox" id="labelsToggle"> <span>Пометки</span></label>
+    <label class="switch"><input type="checkbox" id="bgToggle" checked> <span>Камера на фоне</span></label>
+    <p class="hint">Вращайте пальцем или мышкой. Масштаб — кнопками справа.</p>
+  </div>
+  <div class="side">
+    <button id="zin" class="round" aria-label="Увеличить">+</button>
+    <button id="zout" class="round" aria-label="Уменьшить">−</button>
+    <button id="reset" class="round small" aria-label="Сбросить вид">⟲</button>
+  </div>
+  <div id="panel" class="panel">
+    <button id="panelHead" class="panel-head">
+      <span id="panelTitle"></span><span class="arrow">▲</span>
+    </button>
+    <div id="panelBody" class="panel-body"></div>
+  </div>
+</section>
+
+<!-- Экран 3: QR-коды для печати -->
+<section id="qr" class="screen">
+  <header class="hdr">
+    <button id="qrBack" class="round small" aria-label="Назад">←</button>
+    <span style="flex:1">QR-коды фигур</span>
+    <button class="btn small" onclick="window.print()" style="background:#4f8cff;color:#fff">Печать</button>
+  </header>
+  <div class="qr-page">
+    <p>Распечатайте эти коды и подпишите или поставьте рядом с моделью. Наведите камеру на код — откроется фигура.</p>
+    <div id="qrGrid" class="qr-grid"></div>
+  </div>
+</section>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ================= ДАННЫЕ ФИГУР ================= */
+const FIGURES = {
+  cube: {
+    name: 'Куб', qr: 'cube', color: 0x4f8cff,
+    desc: 'Куб — правильный многогранник, у которого все 6 граней — равные квадраты, а все рёбра равны между собой.',
+    stats: 'Вершин: 8 · Рёбер: 12 · Граней: 6',
+    formulas: [
+      ['Периметр грани P', '4a'],
+      ['Площадь грани', 'a²'],
+      ['Площадь полной поверхности S', '6a²'],
+      ['Объём V', 'a³'],
+      ['Диагональ грани d', 'a√2'],
+      ['Диагональ куба D', 'a√3'],
+      ['Сумма длин всех рёбер', '12a'],
+    ],
+    theory: `
+      <p><b>Определение.</b> Куб — правильный шестигранник (гексаэдр): выпуклый многогранник, все грани которого — равные квадраты.</p>
+      <ul>
+        <li>В каждой вершине сходятся три ребра и три грани.</li>
+        <li>Все двугранные углы прямые (90°).</li>
+        <li>Противоположные грани параллельны. Рёбра делятся на три группы по четыре параллельных ребра в каждой.</li>
+      </ul>
+      <p><b>Сечения.</b> Диагональное сечение куба — прямоугольник со сторонами a и a√2. Плоскость, проходящая через середины шести рёбер, отсекает правильный шестиугольник.</p>
+      <p><b>Развёртка.</b> Куб разворачивается на плоскость в фигуру из шести квадратов. Существует 11 различных развёрток куба.</p>
+      <p><b>Где встречается:</b> игральные кости, кубик Рубика, кристаллы поваренной соли.</p>`,
+    note: 'a — длина ребра.'
+  },
+  parallelepiped: {
+    name: 'Параллелепипед', qr: 'parallelepiped', color: 0x9b59b6,
+    desc: 'Параллелепипед — призма, основание которой — параллелограмм. Все 6 граней — параллелограммы, противоположные грани равны и параллельны. Частный случай — прямоугольный параллелепипед, у которого все углы прямые.',
+    stats: 'Вершин: 8 · Рёбер: 12 · Граней: 6',
+    formulas: [
+      ['Объём V', 'S<sub>осн</sub> · h'],
+      ['Площадь полной поверхности S', '2(S₁ + S₂ + S₃), где S₁, S₂, S₃ — площади граней трёх различных пар'],
+      ['Периметр грани со сторонами a и b', 'P = 2(a + b)'],
+      ['Прямоугольный параллелепипед: объём', 'V = abc'],
+      ['Прямоугольный параллелепипед: поверхность', 'S = 2(ab + bc + ca)'],
+      ['Прямоугольный параллелепипед: диагональ', 'D = √(a² + b² + c²)'],
+    ],
+    theory: `
+      <p><b>Определение.</b> Параллелепипед — призма, основанием которой служит параллелограмм. Все шесть граней — параллелограммы.</p>
+      <ul>
+        <li>Противоположные грани равны и параллельны.</li>
+        <li>Все четыре диагонали пересекаются в одной точке и делятся ею пополам.</li>
+        <li>Сумма квадратов всех четырёх диагоналей равна сумме квадратов всех двенадцати рёбер.</li>
+        <li>Прямой параллелепипед — боковые рёбра перпендикулярны основанию. Прямоугольный — все грани прямоугольники. Куб — частный случай прямоугольного параллелепипеда.</li>
+      </ul>
+      <p><b>Объём.</b> Как у любой призмы: произведение площади основания на высоту.</p>
+      <p><b>Где встречается:</b> кирпич, коробка, плитка, блок, кристаллы.</p>`,
+    note: 'a, b, c — рёбра, h — высота, S₁, S₂, S₃ — площади граней.'
+  },
+  pyramid: {
+    name: 'Пирамида', qr: 'pyramid', color: 0xf1c40f,
+    desc: 'Правильная четырёхугольная пирамида: в основании квадрат, боковые грани — равные равнобедренные треугольники. Высота h опущена из вершины в центр основания.',
+    stats: 'Вершин: 5 · Рёбер: 8 · Граней: 5',
+    formulas: [
+      ['Периметр основания P', '4a'],
+      ['Апофема (высота боковой грани) l', '√(h² + a²/4)'],
+      ['Площадь боковой поверхности', '½ · P · l = 2al'],
+      ['Площадь полной поверхности S', 'a² + 2al'],
+      ['Объём V', '⅓ · a² · h'],
+    ],
+    theory: `
+      <p><b>Определение.</b> Пирамида — многогранник, одна грань которого — многоугольник (основание), а остальные грани — треугольники с общей вершиной.</p>
+      <ul>
+        <li>Пирамида правильная, если в основании правильный многоугольник, а вершина проецируется в его центр.</li>
+        <li><b>Высота h</b> — перпендикуляр из вершины на плоскость основания.</li>
+        <li><b>Апофема l</b> — высота боковой грани. Из прямоугольного треугольника (h, l и половина стороны основания) получаем l² = h² + (a/2)².</li>
+        <li>Боковые рёбра правильной пирамиды равны, боковые грани равны.</li>
+      </ul>
+      <p><b>Объём.</b> Объём пирамиды в 3 раза меньше объёма призмы с тем же основанием и высотой.</p>
+      <p><b>Сечение</b>, параллельное основанию, — многоугольник, подобный основанию.</p>
+      <p><b>Где встречается:</b> пирамида Хеопса в Гизе — правильная четырёхугольная пирамида.</p>`,
+    note: 'a — сторона основания, h — высота, l — апофема.'
+  },
+  cone: {
+    name: 'Конус', qr: 'cone', color: 0x2ecc71,
+    desc: 'Конус — тело, образованное вращением прямоугольного треугольника вокруг одного из катетов. Основание — круг радиуса r, высота h, образующая l.',
+    stats: 'Вершин: 1 · Граней: 2 (основание и боковая поверхность)',
+    formulas: [
+      ['Образующая l', '√(r² + h²)'],
+      ['Длина окружности основания', '2πr'],
+      ['Периметр осевого сечения', '2r + 2l'],
+      ['Площадь основания', 'πr²'],
+      ['Площадь боковой поверхности', 'πrl'],
+      ['Площадь полной поверхности S', 'πr² + πrl = πr(r + l)'],
+      ['Объём V', '⅓ · πr²h'],
+    ],
+    theory: `
+      <p><b>Определение.</b> Конус — тело вращения: прямоугольный треугольник вращают вокруг катета. Второй катет описывает основание (круг), гипотенуза — образующую.</p>
+      <ul>
+        <li><b>Осевое сечение</b> — равнобедренный треугольник со сторонами l, l и 2r.</li>
+        <li>Сечение, параллельное основанию, — круг меньшего радиуса.</li>
+        <li>Образующая всегда длиннее высоты: l &gt; h.</li>
+      </ul>
+      <p><b>Развёртка боковой поверхности</b> — круговой сектор радиуса l с длиной дуги 2πr. Угол сектора: φ = 360° · r / l.</p>
+      <p><b>Где встречается:</b> воронка, рожок мороженого, колпак ёлочной игрушки, дорожный конус.</p>`,
+    note: 'r — радиус основания, h — высота, l — образующая.'
+  },
+  cylinder: {
+    name: 'Цилиндр', qr: 'cylinder', color: 0xe67e22,
+    desc: 'Цилиндр — тело, образованное вращением прямоугольника вокруг одной из его сторон. Состоит из двух равных кругов (оснований) и боковой поверхности.',
+    stats: 'Вершин: 0 · Окружностей-рёбер: 2 · Граней: 3',
+    formulas: [
+      ['Длина окружности основания', '2πr'],
+      ['Периметр осевого сечения', '2(2r + h)'],
+      ['Площадь основания', 'πr²'],
+      ['Площадь боковой поверхности', '2πrh'],
+      ['Площадь полной поверхности S', '2πr(r + h)'],
+      ['Объём V', 'πr²h'],
+    ],
+    theory: `
+      <p><b>Определение.</b> Цилиндр — тело вращения: прямоугольник вращают вокруг одной из его сторон. Его можно представить как призму с основанием-кругом и бесконечным числом боковых граней.</p>
+      <ul>
+        <li>Два равных круга — основания, соединённые боковой поверхностью. Прямая линия, проходящая через центры оснований, — ось.</li>
+        <li><b>Осевое сечение</b> — прямоугольник со сторонами 2r и h.</li>
+        <li>Сечение, параллельное основанию, — круг. Сечение, параллельное оси, — прямоугольник.</li>
+      </ul>
+      <p><b>Развёртка боковой поверхности</b> — прямоугольник со сторонами 2πr и h.</p>
+      <p><b>Где встречается:</b> банка, труба, стакан, батарейка, колонна.</p>`,
+    note: 'r — радиус основания, h — высота.'
+  }
+};
+
+// Текст QR-кода → ключ фигуры
+const KEYS_BY_TEXT = {
+  'куб': 'cube', 'cube': 'cube',
+  'параллелепипед': 'parallelepiped', 'parallelepiped': 'parallelepiped',
+  'пирамида': 'pyramid', 'pyramid': 'pyramid',
+  'конус': 'cone', 'cone': 'cone',
+  'цилиндр': 'cylinder', 'cylinder': 'cylinder'
+};
+
+const LETTERS = 'ABCDEFGH';
+const CORNERS = [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
+const CUBE_FACES = [
+  { name: 'Нижняя грань', idx: [0,1,2,3] },
+  { name: 'Верхняя грань', idx: [4,5,6,7] },
+  { name: 'Передняя грань', idx: [0,1,5,4] },
+  { name: 'Задняя грань', idx: [3,2,6,7] },
+  { name: 'Левая грань', idx: [0,3,7,4] },
+  { name: 'Правая грань', idx: [1,2,6,5] },
+];
+
+/* ================= ЭЛЕМЕНТЫ И СОСТОЯНИЕ ================= */
+const $ = id => document.getElementById(id);
+const video = $('video'), bgVideo = $('bgVideo');
+const statusEl = $('status');
+const proc = document.createElement('canvas');
+const pctx = proc.getContext('2d', { willReadFrequently: true });
+let stream = null, scanning = false, currentKey = null;
+
+function show(name) {
+  for (const id of ['scan', 'view', 'qr']) $(id).classList.toggle('active', id === name);
+  if (name === 'view') resize();
+}
+function setStatus(t) { statusEl.textContent = t; }
+
+/* ================= 3D-СЦЕНА ================= */
+const canvas = $('three');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.minDistance = 2.5;
+controls.maxDistance = 16;
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(5, 8, 6);
+scene.add(sun);
+const group = new THREE.Group();
+scene.add(group);
+
+function resetView() {
+  camera.position.set(4.2, 3.2, 5.4);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+resetView();
+
+function resize() {
+  const r = $('view').getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / r.height;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', () => { if ($('view').classList.contains('active')) resize(); });
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+/* ================= ПОМОЩНИКИ ДЛЯ МОДЕЛЕЙ ================= */
+let edgeMats = [], labelsObj = null, labelsOn = false;
+const v = (x, y, z) => new THREE.Vector3(x, y, z);
+
+function clearModel() {
+  group.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+  });
+  group.clear();
+  edgeMats = [];
+  labelsObj = null;
+}
+
+// Текстовая подпись (спрайт всегда смотрит на камеру)
+function sprite(text, pos, { bg = 'rgba(20,30,50,0.88)', fg = '#fff', size = 40 } = {}) {
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  const font = `600 ${size}px system-ui, sans-serif`;
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(text).width) + 24;
+  const h = Math.ceil(size * 1.6);
+  c.width = w; c.height = h;
+  ctx.font = font;
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, h / 2 + 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const k = 0.00375 * (size / 40);
+  sp.scale.set(w * k, h * k, 1);
+  sp.position.copy(pos);
+  sp.renderOrder = 10;
+  return sp;
+}
+
+// Линия-пометка (поверх модели, пунктир опционально)
+function segment(a, b, { dashed = false, color = 0x222222 } = {}) {
+  const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const mat = dashed
+    ? new THREE.LineDashedMaterial({ color, dashSize: 0.1, gapSize: 0.07, depthTest: false, transparent: true })
+    : new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true });
+  const line = new THREE.Line(geo, mat);
+  if (dashed) line.computeLineDistances();
+  return line;
+}
+
+// Точка-маркер вершины
+function dot(p) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe53935, depthTest: false }));
+  m.position.copy(p);
+  m.renderOrder = 9;
+  return m;
+}
+
+// Окружность (рёбра цилиндра и конуса)
+function circleLoop(r, y) {
+  const pts = [];
+  for (let i = 0; i <= 64; i++) {
+    const t = (i / 64) * Math.PI * 2;
+    pts.push(v(r * Math.cos(t), y, r * Math.sin(t)));
+  }
+  const mat = new THREE.LineBasicMaterial({ color: 0x1a1a1a });
+  edgeMats.push(mat);
+  return new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), mat);
+}
+
+function centerAt(verts) {
+  const c = new THREE.Box3().setFromPoints(verts).getCenter(new THREE.Vector3());
+  verts.forEach(p => p.sub(c));
+}
+
+/* ================= МНОГОГРАННИКИ ================= */
+function polyData(key) {
+  if (key === 'pyramid') {
+    return {
+      verts: [v(-1,0,-1), v(1,0,-1), v(1,0,1), v(-1,0,1), v(0,2.2,0)],
+      faces: [
+        { name: 'Основание (квадрат)', idx: [0,3,2,1] },
+        { name: 'Боковая грань', idx: [0,1,4] },
+        { name: 'Боковая грань', idx: [1,2,4] },
+        { name: 'Боковая грань', idx: [2,3,4] },
+        { name: 'Боковая грань', idx: [3,0,4] },
+      ]
+    };
+  }
+  // Куб и параллелепипед: 8 вершин, заданных векторами u, v, w
+  const [u, vv, w] = key === 'cube'
+    ? [v(2,0,0), v(0,2,0), v(0,0,2)]
+    : [v(2.4,0,0), v(0.9,1.6,0), v(0.5,0.5,1.3)];
+  const verts = CORNERS.map(([x, y, z]) =>
+    u.clone().multiplyScalar(x).add(vv.clone().multiplyScalar(y)).add(w.clone().multiplyScalar(z)));
+  return { verts, faces: CUBE_FACES };
+}
+
+function buildPoly(key) {
+  const { verts, faces } = polyData(key);
+  centerAt(verts);
+  const color = FIGURES[key].color;
+
+  // Треугольники для граней
+  const pos = [];
+  faces.forEach(f => {
+    for (let i = 1; i < f.idx.length - 1; i++) {
+      [f.idx[0], f.idx[i], f.idx[i + 1]].forEach(k => pos.push(verts[k].x, verts[k].y, verts[k].z));
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const solid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color, transparent: true, opacity: 0.88, side: THREE.DoubleSide, roughness: 0.45
+  }));
+
+  // Уникальные рёбра
+  const pairs = [], seen = new Set();
+  faces.forEach(f => {
+    const n = f.idx.length;
+    for (let i = 0; i < n; i++) {
+      const a = f.idx[i], b = f.idx[(i + 1) % n];
+      const k = Math.min(a, b) + '-' + Math.max(a, b);
+      if (!seen.has(k)) { seen.add(k); pairs.push([a, b]); }
+    }
+  });
+  const epos = [];
+  pairs.forEach(([a, b]) => epos.push(verts[a].x, verts[a].y, verts[a].z, verts[b].x, verts[b].y, verts[b].z));
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x1a1a1a });
+  edgeMats.push(edgeMat);
+  const edges = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(epos, 3)), edgeMat);
+
+  // Пометки: вершины, рёбра, грани
+  const lab = new THREE.Group();
+  verts.forEach((p, i) => {
+    lab.add(dot(p));
+    lab.add(sprite(LETTERS[i], p.clone().multiplyScalar(1.18)));
+  });
+  pairs.forEach(([a, b]) => {
+    const mid = verts[a].clone().add(verts[b]).multiplyScalar(0.5);
+    lab.add(sprite(LETTERS[a] + LETTERS[b], mid.multiplyScalar(1.12), { bg: 'rgba(255,122,0,0.92)', size: 30 }));
+  });
+  faces.forEach(f => {
+    const c = new THREE.Vector3();
+    f.idx.forEach(k => c.add(verts[k]));
+    c.divideScalar(f.idx.length);
+    if (key === 'pyramid') lab.add(sprite(f.name, c.multiplyScalar(1.35), { bg: 'rgba(79,140,255,0.92)' }));
+  });
+  if (key === 'pyramid') {
+    const apex = verts[4];
+    const base = v(0, verts[0].y, 0);
+    lab.add(segment(apex, base, { dashed: true, color: 0x333333 }));
+    lab.add(sprite('h', v((apex.x + base.x) / 2 + 0.35, (apex.y + base.y) / 2, 0), { bg: 'rgba(255,255,255,0.9)', fg: '#111' }));
+  }
+
+  group.add(solid, edges, lab);
+  return lab;
+}
+
+/* ================= ТЕЛА ВРАЩЕНИЯ ================= */
+function buildRound(key) {
+  const R = 1, H = 2.4, top = H / 2, bot = -H / 2;
+  const color = FIGURES[key].color;
+  const lab = new THREE.Group();
+  let geo;
+
+  if (key === 'cone') {
+    geo = new THREE.ConeGeometry(R, H, 64, 1, false);
+  } else {
+    geo = new THREE.CylinderGeometry(R, R, H, 64, 1, false);
+  }
+  const solid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color, transparent: true, opacity: 0.88, side: THREE.DoubleSide, roughness: 0.45
+  }));
+
+  const edges = new THREE.Group();
+  edges.add(circleLoop(R, bot));
+  if (key === 'cylinder') edges.add(circleLoop(R, top));
+
+  if (key === 'cone') {
+    const apex = v(0, top, 0), O = v(0, bot, 0), P = v(R, bot, 0);
+    lab.add(dot(apex));
+    lab.add(dot(O));
+    lab.add(segment(O, P));                                // радиус
+    lab.add(segment(apex, O, { dashed: true }));           // высота
+    lab.add(segment(apex, P));                             // образующая
+    lab.add(sprite('Вершина', apex.clone().add(v(0, 0.3, 0))));
+    lab.add(sprite('O — центр основания', v(-0.6, bot - 0.25, 0)));
+    lab.add(sprite('r', v(R / 2, bot - 0.22, 0)));
+    lab.add(sprite('h', v(0.3, 0, 0)));
+    lab.add(sprite('l', v(R / 2 + 0.3, (top + bot) / 2 + 0.2, R / 2)));
+    lab.add(sprite('Боковая поверхность', v(0.9, 0.2, 0.9)));
+    lab.add(sprite('Основание', v(0, bot - 0.5, 0.9)));
+  } else {
+    const t = v(0, top, 0), b = v(0, bot, 0), P = v(R, top, 0);
+    lab.add(dot(t));
+    lab.add(dot(b));
+    lab.add(segment(t, P));                                              // радиус
+    lab.add(segment(v(1.35, bot, 0), v(1.35, top, 0), { color: 0x333333 })); // высота (сбоку)
+    lab.add(segment(v(R, top, 0), v(1.5, top, 0)));
+    lab.add(segment(v(R, bot, 0), v(1.5, bot, 0)));
+    lab.add(sprite('r', v(R / 2, top + 0.22, 0)));
+    lab.add(sprite('h', v(1.65, 0, 0)));
+    lab.add(sprite('Верхнее основание', v(0, top + 0.5, 0)));
+    lab.add(sprite('Нижнее основание', v(0, bot - 0.5, 0)));
+    lab.add(sprite('Боковая поверхность', v(0, 0, 1.4)));
+  }
+
+  group.add(solid, edges, lab);
+  return lab;
+}
+
+/* ================= ПОСТРОЕНИЕ И ПОКАЗ ================= */
+function buildModel(key) {
+  clearModel();
+  let lab;
+  if (key === 'cone' || key === 'cylinder') lab = buildRound(key);
+  else lab = buildPoly(key);
+  labelsObj = lab;
+  applyLabels();
+}
+
+function applyLabels() {
+  if (labelsObj) labelsObj.visible = labelsOn;
+  edgeMats.forEach(m => m.color.set(labelsOn ? 0xff7a00 : 0x1a1a1a));
+}
+
+function renderPanel(key) {
+  const f = FIGURES[key];
+  $('panelTitle').textContent = f.name;
+  $('panelBody').innerHTML =
+    `<p>${f.desc}</p>
+     <p class="stats">${f.stats}</p>
+     <h4>Теория</h4>
+     ${f.theory}
+     <h4>Формулы</h4>
+     <ul>${f.formulas.map(([a, b]) => `<li>${a}: <b>${b}</b></li>`).join('')}</ul>
+     <p class="note">${f.note}</p>`;
+}
+
+function openFigure(key) {
+  currentKey = key;
+  buildModel(key);
+  renderPanel(key);
+  $('figTitle').textContent = FIGURES[key].name;
+  $('panel').classList.remove('open');
+  $('bgToggle').disabled = !stream;
+  $('view').classList.toggle('cambg', $('bgToggle').checked && !!stream);
+  resetView();
+  show('view');
+}
+
+/* ================= КНОПКИ ================= */
+$('labelsToggle').addEventListener('change', e => { labelsOn = e.target.checked; applyLabels(); });
+$('bgToggle').addEventListener('change', e => $('view').classList.toggle('cambg', e.target.checked && !!stream));
+function zoom(factor) {
+  const offset = camera.position.clone().sub(controls.target);
+  const d = Math.min(controls.maxDistance, Math.max(controls.minDistance, offset.length() * factor));
+  offset.setLength(d);
+  camera.position.copy(controls.target).add(offset);
+  controls.update();
+}
+$('zin').onclick = () => zoom(0.8);
+$('zout').onclick = () => zoom(1.25);
+$('reset').onclick = resetView;
+$('panelHead').onclick = () => $('panel').classList.toggle('open');
+$('back').onclick = () => {
+  show('scan');
+  scanning = false;
+  setTimeout(() => { scanning = !!stream; if (stream) setStatus('Наведите камеру на QR-код'); }, 1200);
+};
+$('qrBack').onclick = () => show('scan');
+$('showQR').onclick = () => { buildQRSheet(); show('qr'); };
+document.querySelectorAll('[data-key]').forEach(b => b.onclick = () => openFigure(b.dataset.key));
+
+/* ================= QR-КОДЫ ================= */
+function buildQRSheet() {
+  const grid = $('qrGrid');
+  if (grid.childElementCount || typeof qrcode !== 'function') return;
+  for (const key of Object.keys(FIGURES)) {
+    const f = FIGURES[key];
+    const qr = qrcode(0, 'M');
+    qr.addData(f.qr);
+    qr.make();
+    const card = document.createElement('div');
+    card.className = 'qr-card';
+    card.innerHTML = `<img alt="QR-код: ${f.name}" src="${qr.createDataURL(8, 4)}"><b>${f.name}</b>`;
+    grid.appendChild(card);
+  }
+}
+
+/* ================= КАМЕРА И СКАНИРОВАНИЕ ================= */
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setStatus('Камера недоступна. Откройте сайт по https:// или выберите фигуру вручную.');
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  } catch (e) {
+    setStatus('Нет доступа к камере. Разрешите её в настройках браузера или выберите фигуру вручную.');
+    return;
+  }
+  video.srcObject = stream;
+  bgVideo.srcObject = stream;
+  await video.play().catch(() => {});
+  $('startCam').hidden = true;
+  scanning = true;
+  setStatus(window.jsQR ? 'Наведите камеру на QR-код' : 'Не загрузилась библиотека распознавания. Проверьте интернет.');
+  requestAnimationFrame(tick);
+}
+
+function tick() {
+  if (scanning && video.readyState >= 2 && video.videoWidth) {
+    const scale = Math.min(1, 640 / video.videoWidth);
+    const w = Math.round(video.videoWidth * scale);
+    const h = Math.round(video.videoHeight * scale);
+    proc.width = w; proc.height = h;
+    pctx.drawImage(video, 0, 0, w, h);
+    const img = pctx.getImageData(0, 0, w, h);
+    if (window.jsQR) {
+      const code = jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' });
+      if (code && code.data) handleCode(code.data);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+function handleCode(text) {
+  const key = KEYS_BY_TEXT[text.trim().toLowerCase()];
+  if (!key) {
+    setStatus(`Код «${text}» — это не фигура из проекта`);
+    return;
+  }
+  scanning = false;
+  setStatus(`Найдено: ${FIGURES[key].name}`);
+  openFigure(key);
+}
+
+$('startCam').onclick = startCamera;
+show('scan');
+</script>
+</body>
+</html>
